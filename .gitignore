@@ -1,0 +1,57 @@
+# =========================
+# Python
+# =========================
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+
+# =========================
+# Virtual Environment
+# =========================
+venv/
+.env/
+.env.*
+
+# =========================
+# VS Code
+# =========================
+.vscode/
+
+# =========================
+# Jupyter / Notebooks
+# =========================
+.ipynb_checkpoints/
+
+# =========================
+# Data (IMPORTANT)
+# =========================
+data/raw/
+data/intermediate/
+data/final/
+
+# If you want to keep folder structure but not data
+!data/raw/.gitkeep
+!data/intermediate/.gitkeep
+!data/final/.gitkeep
+
+# =========================
+# Embeddings / Indexes
+# =========================
+*.index
+*.faiss
+*.bin
+*.pt
+*.npy
+
+# =========================
+# Logs & Temp
+# =========================
+*.log
+*.tmp
+.DS_Store
+
+# =========================
+# OS / Editor noise
+# =========================
+Thumbs.db
