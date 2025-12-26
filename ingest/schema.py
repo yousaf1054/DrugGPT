@@ -2,6 +2,8 @@ import hashlib
 
 ALLOWED_KNOWLEDGE_TYPES = {
     "indication",
+    "description",
+    "food_interaction",
     "side_effect",
     "interaction",
     "contraindication",
