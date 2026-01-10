@@ -1,12 +1,9 @@
-# retrieval/full_retrieval_pipeline.py
-
 import numpy as np
 from sentence_transformers import SentenceTransformer
 
-from retrieval.index_loader import get_index
+from retrieval.query_handler_agent import QueryHandlerAgent
+from retrieval.index_loader import get_index, load_interaction_shard
 from retrieval.retriever import retrieve_from_index
-from retrieval.query_decomposer import QueryDecomposer
-from retrieval.intent_decision_agent import IntentDecisionAgent
 from retrieval.interaction_shard_router import InteractionShardRouter
 from retrieval.drug_extractor import extract_drug_names
 from retrieval.interaction_filter import interaction_involves_all_drugs
@@ -15,108 +12,71 @@ INDEX_ROOT = r"C:\Users\91984\Documents\phase_two\indexes"
 DEBUG = True
 
 model = SentenceTransformer("intfloat/e5-base-v2")
-decomposer = QueryDecomposer()
-intent_agent = IntentDecisionAgent()
+query_agent = QueryHandlerAgent()
 _shard_router = None
 
-INTENT_PRIORITY = ["interaction", "side_effect", "indication", "description"]
+INTENT_ORDER = [
+    "interaction",
+    "food_interaction",
+    "side_effect",
+    "indication",
+    "description"
+]
 
+def embed(query):
+    v = model.encode(["query: " + query], convert_to_numpy=True).astype("float32")
+    return v / np.linalg.norm(v, axis=1, keepdims=True)
 
-def embed_query(query: str):
-    emb = model.encode(
-        ["query: " + query],
-        convert_to_numpy=True
-    ).astype("float32")
-    return emb / np.linalg.norm(emb, axis=1, keepdims=True)
-
-
-def extract_intents(sub_queries):
-    intents = set()
-    for q in sub_queries:
-        intents.add(intent_agent.decide(q))
-
-    # preserve priority order
-    return [i for i in INTENT_PRIORITY if i in intents]
-
-
-def retrieve(query: str, top_k=5):
+def retrieve(query, top_k=5):
     global _shard_router
 
-    sub_queries = decomposer.decompose(query)
-    intents = extract_intents(sub_queries)
-    query_emb = embed_query(query)
+    analysis = query_agent.analyze(query)
+    intents = [i for i in INTENT_ORDER if i in analysis["intents"]]
+    query_emb = embed(query)
 
     if DEBUG:
-        print(f"[DEBUG] Sub-queries: {sub_queries}")
-        print(f"[DEBUG] Intents detected: {intents}")
+        print("[DEBUG] Sub-queries:", analysis["sub_queries"])
+        print("[DEBUG] Intents detected:", intents)
 
     results = {}
 
-    # ================= INTERACTION =================
     if "interaction" in intents:
-        interaction_shards = get_index(INDEX_ROOT, "interaction")
-
+        shard_names = get_index(INDEX_ROOT, "interaction")
         if _shard_router is None:
-            _shard_router = InteractionShardRouter(
-                list(interaction_shards.keys())
-            )
+            _shard_router = InteractionShardRouter(shard_names)
 
         drugs = extract_drug_names(query)
-
         if DEBUG:
-            print(f"[DEBUG] Drugs extracted: {drugs}")
+            print("[DEBUG] Drugs extracted:", drugs)
 
         if len(drugs) >= 2:
             shard_set = set()
-            for drug in drugs:
-                shard_set.update(_shard_router.route(drug))
-
-            shard_names = sorted(shard_set)
-
-            if DEBUG:
-                print(f"[DEBUG] Searching interaction shards: {shard_names}")
+            for d in drugs:
+                shard_set.update(_shard_router.route(d))
 
             candidates = []
-
-            for shard in shard_names:
-                index, meta = interaction_shards[shard]
+            for s in shard_set:
+                index, meta = load_interaction_shard(INDEX_ROOT, s)
                 candidates.extend(
                     retrieve_from_index(index, meta, query_emb, top_k)
                 )
 
             filtered = [
                 c for c in candidates
-                if interaction_involves_all_drugs(
-                    c["doc"]["text"], drugs
-                )
+                if interaction_involves_all_drugs(c["doc"]["text"], drugs)
             ]
 
-            filtered.sort(key=lambda x: x["score"], reverse=True)
-
             if filtered:
-                results["interaction"] = [
-                    f["doc"] for f in filtered[:top_k]
-                ]
+                filtered.sort(key=lambda x: x["score"], reverse=True)
+                results["interaction"] = [f["doc"] for f in filtered[:top_k]]
 
-    # ================= SIDE EFFECT =================
-    if "side_effect" in intents:
-        index, meta = get_index(INDEX_ROOT, "side_effect")
+    for intent in intents:
+        if intent in results or intent == "interaction":
+            continue
+
+        index, meta = get_index(INDEX_ROOT, intent)
         hits = retrieve_from_index(index, meta, query_emb, top_k)
         if hits:
-            results["side_effect"] = [h["doc"] for h in hits]
-
-    # ================= INDICATION =================
-    if "indication" in intents:
-        index, meta = get_index(INDEX_ROOT, "indication")
-        hits = retrieve_from_index(index, meta, query_emb, top_k)
-        if hits:
-            results["indication"] = [h["doc"] for h in hits]
-
-    # ================= DESCRIPTION =================
-    if "description" in intents:
-        index, meta = get_index(INDEX_ROOT, "description")
-        hits = retrieve_from_index(index, meta, query_emb, top_k)
-        if hits:
-            results["description"] = [h["doc"] for h in hits]
+            results[intent] = [h["doc"] for h in hits]
 
     return results

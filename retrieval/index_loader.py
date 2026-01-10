@@ -1,39 +1,28 @@
-# index_loader.py
-
 import os
 import json
 import faiss
 
-_INDEX_CACHE = {}
+_CACHE = {}
 
-
-def _load_index(index_dir):
-    index_path = os.path.join(index_dir, "faiss.index")
-    meta_path = os.path.join(index_dir, "meta.json")
-
-    index = faiss.read_index(index_path)
-
-    with open(meta_path, "r", encoding="utf-8") as f:
+def _load_single(path):
+    index = faiss.read_index(os.path.join(path, "faiss.index"))
+    with open(os.path.join(path, "meta.json"), "r", encoding="utf-8") as f:
         meta = json.load(f)
-
     return index, meta
 
+def get_index(root, name):
+    if name != "interaction":
+        if name not in _CACHE:
+            _CACHE[name] = _load_single(os.path.join(root, name))
+        return _CACHE[name]
 
-def _load_interaction_shards(root_dir):
-    shards = {}
-    for name in sorted(os.listdir(root_dir)):
-        if name.startswith("interaction_part_"):
-            shards[name] = _load_index(os.path.join(root_dir, name))
-    return shards
+    return [
+        d for d in os.listdir(root)
+        if d.startswith("interaction_part_")
+    ]
 
-
-def get_index(root_dir, intent):
-    if intent in _INDEX_CACHE:
-        return _INDEX_CACHE[intent]
-
-    if intent == "interaction":
-        _INDEX_CACHE[intent] = _load_interaction_shards(root_dir)
-    else:
-        _INDEX_CACHE[intent] = _load_index(os.path.join(root_dir, intent))
-
-    return _INDEX_CACHE[intent]
+def load_interaction_shard(root, shard):
+    key = f"interaction::{shard}"
+    if key not in _CACHE:
+        _CACHE[key] = _load_single(os.path.join(root, shard))
+    return _CACHE[key]

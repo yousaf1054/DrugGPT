@@ -1,33 +1,19 @@
-# retrieval/drug_extractor.py
-
 import re
 
-# Minimal stopwords for drug-interaction queries
 STOPWORDS = {
-    "interact", "interaction", "with", "take", "safe",
-    "does", "is", "can", "what", "are", "the", "and",
-    "combine", "combined", "together", "using"
+    "interact", "interaction", "with", "take", "safe", "does",
+    "can", "what", "are", "and", "drink", "eating", "using"
 }
 
-
-def extract_drug_names(text: str):
-    """
-    Extract candidate drug names from a query.
-    Deterministic, fast, safe for routing/filtering.
-    """
+def extract_drug_names(text: str) -> list[str]:
     tokens = re.findall(r"[a-zA-Z]+", text.lower())
+    drugs = [t for t in tokens if len(t) > 4 and t not in STOPWORDS]
 
-    drugs = [
-        t for t in tokens
-        if len(t) > 4 and t not in STOPWORDS
-    ]
-
-    # de-duplicate while preserving order
     seen = set()
-    unique = []
+    result = []
     for d in drugs:
         if d not in seen:
             seen.add(d)
-            unique.append(d)
+            result.append(d)
 
-    return unique
+    return result

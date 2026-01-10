@@ -1,9 +1,6 @@
-# test_retriever.py
-
 from retrieval.full_retrieval_pipeline import retrieve
 
 query = input("Enter query: ")
-
 results = retrieve(query)
 
 for intent, docs in results.items():
