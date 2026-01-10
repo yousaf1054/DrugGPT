@@ -1,10 +1,12 @@
+# test_retriever.py
+
 from retrieval.full_retrieval_pipeline import retrieve
 
-query = "is lepirudin interact with Warfarin?"
+query = input("Enter query: ")
 
-results = retrieve(query, top_k=5)
+results = retrieve(query)
 
-for ktype, docs in results.items():
-    print(f"\n===== {ktype.upper()} =====")
+for intent, docs in results.items():
+    print(f"\n=== {intent.upper()} ===")
     for i, d in enumerate(docs, 1):
         print(f"{i}. {d['text']}")

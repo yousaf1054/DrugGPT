@@ -1,44 +1,41 @@
+# index_loader.py
+
 import os
 import json
 import faiss
 
+# Cache to avoid reloading indexes repeatedly
+_INDEX_CACHE = {}
 
-def load_single_index(index_dir):
-    index_path = os.path.join(index_dir, "faiss.index")
-    meta_path = os.path.join(index_dir, "meta.json")
 
-    if not os.path.exists(index_path) or not os.path.exists(meta_path):
-        raise FileNotFoundError(f"Missing index or metadata in {index_dir}")
-
-    index = faiss.read_index(index_path)
-
-    with open(meta_path, "r", encoding="utf-8") as f:
+def _load_index(index_dir):
+    index = faiss.read_index(os.path.join(index_dir, "faiss.index"))
+    with open(os.path.join(index_dir, "meta.json"), "r", encoding="utf-8") as f:
         meta = json.load(f)
-
     return index, meta
 
 
-def load_interaction_indices(base_dir):
-    interaction_indices = []
-
-    for name in sorted(os.listdir(base_dir)):
+def _load_interaction_shards(root_dir):
+    shards = {}
+    for name in sorted(os.listdir(root_dir)):
         if name.startswith("interaction_part_"):
-            part_dir = os.path.join(base_dir, name)
-            interaction_indices.append(load_single_index(part_dir))
-
-    if not interaction_indices:
-        raise RuntimeError("No interaction indices found")
-
-    return interaction_indices
+            shards[name] = _load_index(os.path.join(root_dir, name))
+    if not shards:
+        raise RuntimeError("No interaction shards found")
+    return shards
 
 
-def load_knowledge_base(index_root):
-    KB = {}
+def get_index(root_dir, intent):
+    """
+    Lazy-loads and caches indexes by intent.
+    Loads ONLY when needed, ONLY once.
+    """
+    if intent in _INDEX_CACHE:
+        return _INDEX_CACHE[intent]
 
-    KB["description"] = load_single_index(os.path.join(index_root, "description"))
-    KB["indication"] = load_single_index(os.path.join(index_root, "indication"))
-    KB["side_effect"] = load_single_index(os.path.join(index_root, "side_effect"))
-    KB["food_interaction"] = load_single_index(os.path.join(index_root, "food_interaction"))
-    KB["interaction"] = load_interaction_indices(index_root)
+    if intent == "interaction":
+        _INDEX_CACHE[intent] = _load_interaction_shards(root_dir)
+    else:
+        _INDEX_CACHE[intent] = _load_index(os.path.join(root_dir, intent))
 
-    return KB
+    return _INDEX_CACHE[intent]
