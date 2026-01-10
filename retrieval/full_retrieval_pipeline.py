@@ -12,12 +12,12 @@ from retrieval.drug_extractor import extract_drug_names
 
 INDEX_ROOT = r"C:\Users\91984\Documents\phase_two\indexes"
 
+# Load model once
 model = SentenceTransformer("intfloat/e5-base-v2")
 
 decomposer = QueryDecomposer()
 agent = IntentDecisionAgent()
 
-# Will be initialized lazily
 _shard_router = None
 
 
@@ -27,6 +27,14 @@ def _embed_query(query: str):
         convert_to_numpy=True
     ).astype("float32")
     return emb / np.linalg.norm(emb, axis=1, keepdims=True)
+
+
+def _interaction_involves_all_drugs(doc_text: str, drugs: list) -> bool:
+    """
+    Ensures interaction involves ALL queried drugs.
+    """
+    text = doc_text.lower()
+    return all(drug in text for drug in drugs)
 
 
 def retrieve(query: str, top_k=5):
@@ -40,7 +48,7 @@ def retrieve(query: str, top_k=5):
     for sub_q in sub_queries:
         intent = agent.decide(sub_q)
 
-        # ---------- NON-INTERACTION ----------
+        # ---------------- NON-INTERACTION ----------------
         if intent != "interaction":
             index, meta = get_index(INDEX_ROOT, intent)
             hits = retrieve_from_index(index, meta, query_emb, top_k)
@@ -48,7 +56,7 @@ def retrieve(query: str, top_k=5):
                 results[intent] = [h["doc"] for h in hits]
             continue
 
-        # ---------- INTERACTION (SHARD ROUTED) ----------
+        # ---------------- INTERACTION (FIXED) ----------------
         interaction_shards = get_index(INDEX_ROOT, "interaction")
 
         if _shard_router is None:
@@ -56,22 +64,36 @@ def retrieve(query: str, top_k=5):
                 list(interaction_shards.keys())
             )
 
+        # 🔑 Extract ALL drugs from the sub-query
         drugs = extract_drug_names(sub_q)
-        drug = drugs[0] if drugs else None
 
-        shard_names = _shard_router.route(drug)
+        if not drugs:
+            continue  # no drug → no interaction
+
+        # Use FIRST drug only for shard routing (performance)
+        shard_names = _shard_router.route(drugs[0])
 
         interaction_hits = []
+
         for shard in shard_names:
             index, meta = interaction_shards[shard]
             interaction_hits.extend(
                 retrieve_from_index(index, meta, query_emb, top_k)
             )
 
-        interaction_hits.sort(key=lambda x: x["score"], reverse=True)
-        if interaction_hits:
+        # 🔥 FILTER: keep only interactions involving ALL drugs
+        filtered_hits = [
+            h for h in interaction_hits
+            if _interaction_involves_all_drugs(
+                h["doc"]["text"], drugs
+            )
+        ]
+
+        filtered_hits.sort(key=lambda x: x["score"], reverse=True)
+
+        if filtered_hits:
             results["interaction"] = [
-                h["doc"] for h in interaction_hits[:top_k]
+                h["doc"] for h in filtered_hits[:top_k]
             ]
 
     return results
