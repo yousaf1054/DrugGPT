@@ -11,7 +11,7 @@ class IntentDecisionAgent:
         "indication": ["use", "uses", "used for", "treat"],
         "side_effect": ["side effect", "side effects", "adverse", "risk"],
         "interaction": ["interact", "interaction", "combine", "with"],
-        "food_interaction": ["food", "diet", "eat"]
+        "food_interaction": ["food", "diet", "eat","drink"]
     }
 
     def decide(self, sub_query: str) -> str:
