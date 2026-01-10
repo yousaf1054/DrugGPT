@@ -1,5 +1,15 @@
+# retriever.py
+
 SIMILARITY_THRESHOLD = 0.6
-def retrieve_from_index(index, metadata, query_emb, top_k=5):
+
+
+def retrieve_from_index(index, metadata, query_emb, top_k=10):
+    """
+    Works with:
+    - IndexFlat*
+    - IndexHNSW*
+    """
+
     scores, indices = index.search(query_emb, top_k)
 
     results = []
@@ -10,10 +20,12 @@ def retrieve_from_index(index, metadata, query_emb, top_k=5):
             continue
 
         doc = metadata[idx]
+
         if doc["id"] in seen_ids:
             continue
 
         seen_ids.add(doc["id"])
+
         results.append({
             "doc": doc,
             "score": float(score)
