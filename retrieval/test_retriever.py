@@ -1,26 +1,10 @@
-from retrieval.index_loader import load_knowledge_base
-from retrieval.retriever import retrieve_from_index
+from retrieval.full_retrieval_pipeline import retrieve
 
-# ✅ IMPORTANT: use raw string for Windows paths
-INDEX_ROOT = r"C:\Users\91984\Documents\phase_two\indexes"
+query = "is lepirudin interact with Warfarin?"
 
-# --------------------------------------------------
-# Load all FAISS indices into memory
-# --------------------------------------------------
-KB = load_knowledge_base(INDEX_ROOT)
+results = retrieve(query, top_k=5)
 
-# --------------------------------------------------
-# Test query
-# --------------------------------------------------
-query = "What is lupdrium used for?"
-
-# --------------------------------------------------
-# Select the INDICATION knowledge base
-# KB["indication"] returns a TUPLE -> (index, metadata)
-# --------------------------------------------------
-ind_index, ind_meta = KB["indication"]
-
-# --------------------------------------------------
-# Run retrieval
-# --------------------------------------------------
-results = retrieve_from_index(git status
+for ktype, docs in results.items():
+    print(f"\n===== {ktype.upper()} =====")
+    for i, d in enumerate(docs, 1):
+        print(f"{i}. {d['text']}")

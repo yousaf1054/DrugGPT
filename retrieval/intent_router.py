@@ -1,61 +1,22 @@
 def route_intents(query: str):
-    """
-    Rule-based intent detection.
-    Returns a list of detected intents.
-    """
     q = query.lower()
     intents = []
 
-    # DESCRIPTION
-    if any(k in q for k in [
-        "what is",
-        "describe",
-        "mechanism",
-        "how does",
-        "explain"
-    ]):
+    if any(k in q for k in ["what is", "describe", "mechanism", "explain"]):
         intents.append("description")
 
-    # INDICATION
-    if any(k in q for k in [
-        "use",
-        "used for",
-        "treat",
-        "indication",
-        "prescribed for"
-    ]):
+    if any(k in q for k in ["use", "used for", "treat", "indication"]):
         intents.append("indication")
 
-    # SIDE EFFECTS
-    if any(k in q for k in [
-        "side effect",
-        "adverse",
-        "risk",
-        "harm",
-        "reaction"
-    ]):
+    if any(k in q for k in ["side effect", "adverse", "risk", "reaction"]):
         intents.append("side_effect")
 
-    # FOOD INTERACTIONS
-    if any(k in q for k in [
-        "food",
-        "diet",
-        "eat",
-        "avoid eating",
-        "meal"
-    ]):
+    if any(k in q for k in ["food", "diet", "eat", "meal"]):
         intents.append("food_interaction")
 
-    # DRUG INTERACTIONS
-    if any(k in q for k in [
-        "interact",
-        "interaction",
-        "combine with",
-        "together with"
-    ]):
+    if any(k in q for k in ["interact", "interaction", "combine with"]):
         intents.append("interaction")
 
-    # Fallback
     if not intents:
         intents.append("description")
 
