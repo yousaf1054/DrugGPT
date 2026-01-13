@@ -1,0 +1,86 @@
+body {
+    background: linear-gradient(120deg, #232526 0%, #414345 100%) !important;
+    color: #e5e7eb;
+}
+
+.title {
+    font-weight: 700;
+    margin-bottom: 1.5rem;
+    color: #38bdf8;
+}
+
+/* Result card */
+.result-box {
+    background: linear-gradient(120deg, #181c24 60%, #232526 100%);
+    border-radius: 14px;
+    padding: 18px 20px;
+    margin-bottom: 18px;
+    border: 1.5px solid #38bdf8;
+    box-shadow: 0 2px 12px #0003;
+    transition: 0.2s;
+}
+.result-box:hover {
+    border-color: #a3e635;
+    box-shadow: 0 4px 24px #38bdf855;
+}
+
+/* Header */
+.result-header {
+    display: flex;
+    gap: 18px;
+    font-size: 15px;
+    margin-bottom: 10px;
+    align-items: center;
+}
+
+.result-index {
+    font-weight: 700;
+    color: #38bdf8;
+    font-size: 1.1em;
+}
+
+.result-score {
+    color: #38bdf8;
+    background: #0ea5e9;
+    border-radius: 6px;
+    padding: 2px 8px;
+    font-size: 0.95em;
+    margin-left: 8px;
+}
+
+.result-intent {
+    color: #a78bfa;
+    letter-spacing: 0.05em;
+    font-weight: 600;
+    margin-left: auto;
+}
+
+/* Content */
+.result-text {
+    font-size: 15px;
+    line-height: 1.7;
+    margin-bottom: 8px;
+    color: #e0e7ef;
+}
+
+/* Footer */
+.result-source {
+    font-size: 13px;
+    color: #9ca3af;
+    margin-top: 6px;
+}
+
+/* Sidebar tweaks */
+.sidebar-content {
+    background: #181c24 !important;
+    border-radius: 0 16px 16px 0;
+    box-shadow: 2px 0 12px #0002;
+}
+
+/* Chat message bubbles */
+.stChatMessage {
+    border-radius: 12px !important;
+    background: #232526 !important;
+    margin-bottom: 1.2em !important;
+    box-shadow: 0 2px 8px #0002;
+}
