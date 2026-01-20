@@ -2,23 +2,34 @@ import numpy as np
 from sentence_transformers import SentenceTransformer
 
 from retrieval.query_handler_agent import QueryHandlerAgent
+from retrieval.query_rewriter_agent import QueryRewriterAgent
 from retrieval.index_loader import get_index, load_interaction_shard
 from retrieval.retriever import retrieve_from_index
 from retrieval.interaction_shard_router import InteractionShardRouter
 from retrieval.interaction_filter import interaction_involves_all_drugs
 
-# 🔴 NEW: LLM-based entity extractor
-from retrieval.drug_extractor import DrugExtractorAgent
+from retrieval.drug_extractor_agent import DrugExtractorAgent
+from retrieval.drug_image_analyzer_ocr import DrugImageAnalyzerAgent
 
+
+# --------------------------------------------------
+# CONFIG
+# --------------------------------------------------
 INDEX_ROOT = r"C:\Users\91984\Documents\phase_two\indexes"
 DEBUG = True
 
-# =========================
+# --------------------------------------------------
 # MODELS & AGENTS
-# =========================
-model = SentenceTransformer("intfloat/e5-base-v2")
+# --------------------------------------------------
+embedding_model = SentenceTransformer("intfloat/e5-base-v2")
+
 query_agent = QueryHandlerAgent()
+query_rewriter = QueryRewriterAgent()
 drug_extractor = DrugExtractorAgent()
+
+image_agent = DrugImageAnalyzerAgent(
+    tesseract_cmd=r"C:\Program Files\Tesseract-OCR\tesseract.exe"
+)
 
 _shard_router = None
 
@@ -30,107 +41,136 @@ INTENT_ORDER = [
     "description"
 ]
 
-# =========================
-# EMBEDDING FUNCTION
-# =========================
+GENERIC_ENTITIES = {
+    "drug", "medicine", "tablet", "tablets",
+    "pill", "capsule", "capsules", "syrup"
+}
+
+
+# --------------------------------------------------
 def embed(query: str):
-    """
-    Convert query into normalized dense embedding.
-    """
-    vec = model.encode(
+    vec = embedding_model.encode(
         ["query: " + query],
         convert_to_numpy=True
     ).astype("float32")
-
     return vec / np.linalg.norm(vec, axis=1, keepdims=True)
 
-# =========================
-# MAIN RETRIEVAL PIPELINE
-# =========================
-def retrieve(query: str, top_k: int = 5):
-    """
-    Final retrieval pipeline:
-    - LLM intent detection
-    - LLM entity extraction
-    - Intent-aware dense retrieval
-    """
 
+# --------------------------------------------------
+def retrieve(query: str, image_path: str | None = None, top_k: int = 5):
     global _shard_router
 
-    # ---------------------------------
-    # 1. QUERY UNDERSTANDING (LLM)
-    # ---------------------------------
+    print("[DEBUG] retrieve() called with image_path =", image_path)
+
+    # --------------------------------------------------
+    # 1. OCR IMAGE ANALYSIS
+    # --------------------------------------------------
+    image_entities = []
+    if image_path:
+        image_entities = image_agent.analyze(image_path)
+
+    print("[DEBUG] Image entities after OCR:", image_entities)
+
+    # --------------------------------------------------
+    # 2. DRUG EXTRACTION (TEXT + IMAGE)
+    # --------------------------------------------------
+    drugs = drug_extractor.extract(
+        query,
+        image_entities=image_entities
+    )
+
+    drugs = [d for d in drugs if d not in GENERIC_ENTITIES]
+
+    print("[DEBUG] Final extracted entities:", drugs)
+
+    if not drugs:
+        print("[DEBUG] No valid drug found. Retrieval aborted.")
+        return {}
+
+    primary_drug = drugs[0]
+
+    # --------------------------------------------------
+    # 3. INTENT DETECTION
+    # --------------------------------------------------
     analysis = query_agent.analyze(query)
-    intents = [i for i in INTENT_ORDER if i in analysis["intents"]]
+    intents = [i for i in INTENT_ORDER if i in analysis.get("intents", [])]
 
-    if not intents:
-        intents = ["description"]  # safe fallback
+    print("[DEBUG] Intents detected:", intents)
 
-    query_emb = embed(query)
+    # --------------------------------------------------
+    # 4. QUERY GROUNDING (IMAGE CASE)
+    # --------------------------------------------------
+    grounded_query = query
 
-    if DEBUG:
-        print("[DEBUG] Sub-queries:", analysis["sub_queries"])
-        print("[DEBUG] Intents detected:", intents)
+    if primary_drug not in query.lower():
+        grounded_query = query_rewriter.rewrite(query, primary_drug)
+        print("[DEBUG] Rewritten grounded query:", grounded_query)
 
-    # ---------------------------------
-    # 2. ENTITY EXTRACTION (LLM)
-    # ---------------------------------
-    entities = drug_extractor.extract(query)
-
-    if DEBUG:
-        print("[DEBUG] Extracted entities:", entities)
+    query_emb = embed(grounded_query)
 
     results = {}
 
-    # =================================
-    # INTERACTION RETRIEVAL (SAFE PATH)
-    # =================================
-    if "interaction" in intents:
+    # --------------------------------------------------
+    # 5. INTERACTION RETRIEVAL
+    # --------------------------------------------------
+    if "interaction" in intents and len(drugs) >= 2:
         shard_names = get_index(INDEX_ROOT, "interaction")
 
         if _shard_router is None:
             _shard_router = InteractionShardRouter(shard_names)
 
-        # Interaction requires ≥ 2 drugs
-        if len(entities) >= 2:
-            shard_set = set()
-            for drug in entities:
-                shard_set.update(_shard_router.route(drug))
+        shard_set = set()
+        for d in drugs:
+            shard_set.update(_shard_router.route(d))
 
-            candidates = []
-            for shard in shard_set:
-                index, meta = load_interaction_shard(INDEX_ROOT, shard)
-                candidates.extend(
-                    retrieve_from_index(index, meta, query_emb, top_k)
-                )
+        candidates = []
+        for shard in shard_set:
+            index, meta = load_interaction_shard(INDEX_ROOT, shard)
+            candidates.extend(
+                retrieve_from_index(index, meta, query_emb, top_k)
+            )
 
-            # HARD SAFETY FILTER
-            filtered = [
-                c for c in candidates
-                if interaction_involves_all_drugs(
-                    c["doc"]["text"],
-                    entities
-                )
-            ]
+        filtered = [
+            c for c in candidates
+            if interaction_involves_all_drugs(c["doc"]["text"], drugs)
+        ]
 
-            if filtered:
-                filtered.sort(key=lambda x: x["score"], reverse=True)
-                results["interaction"] = [
-                    f["doc"] for f in filtered[:top_k]
-                ]
+        if filtered:
+            filtered.sort(key=lambda x: x["score"], reverse=True)
+            results["interaction"] = [f["doc"] for f in filtered[:top_k]]
 
-    # =================================
-    # NON-INTERACTION RETRIEVAL
-    # (DENSE ONLY, NO HYBRID)
-    # =================================
+    # --------------------------------------------------
+    # 6. OTHER INTENTS (ROBUST FILTERING)
+    # --------------------------------------------------
     for intent in intents:
-        if intent == "interaction":
+        if intent == "interaction" or intent in results:
             continue
 
         index, meta = get_index(INDEX_ROOT, intent)
         hits = retrieve_from_index(index, meta, query_emb, top_k)
 
-        if hits:
-            results[intent] = [h["doc"] for h in hits]
+        filtered_docs = []
+
+        for h in hits:
+            doc = h["doc"]
+            doc_drug = doc.get("drug", "").lower()
+            doc_text = doc.get("text", "").lower()
+
+            # ✅ Primary: metadata match
+            if primary_drug in doc_drug:
+                filtered_docs.append(doc)
+                continue
+
+            # ✅ Fallback: text match
+            if primary_drug in doc_text:
+                filtered_docs.append(doc)
+
+        # 🔁 Final fallback: return semantic hits if nothing matched
+        if not filtered_docs and hits:
+            print("[DEBUG] Falling back to semantic-only results")
+            filtered_docs = [h["doc"] for h in hits]
+
+        if filtered_docs:
+            results[intent] = filtered_docs
 
     return results
