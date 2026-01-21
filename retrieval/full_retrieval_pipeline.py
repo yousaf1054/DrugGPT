@@ -21,7 +21,10 @@ DEBUG = True
 # --------------------------------------------------
 # MODELS & AGENTS
 # --------------------------------------------------
-embedding_model = SentenceTransformer("intfloat/e5-base-v2")
+embedding_model = SentenceTransformer(
+    r"C:\Users\91984\.cache\huggingface\hub\models--intfloat--e5-base-v2\snapshots\f52bf8ec8c7124536f0efb74aca902b2995e5bcd"
+)
+
 
 query_agent = QueryHandlerAgent()
 query_rewriter = QueryRewriterAgent()
