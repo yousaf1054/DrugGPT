@@ -61,60 +61,103 @@ def embed(query: str):
 
 # --------------------------------------------------
 def retrieve(query: str, image_path: str | None = None, top_k: int = 5):
+    """
+    Main retrieval pipeline with TWO conditional flows:
+
+    FLOW 1: TEXT + IMAGE INPUT
+        OCR → Drug Extraction → Query Rewriting → Intent Detection → Embedding → Retrieval
+
+    FLOW 2: TEXT-ONLY INPUT
+        Drug Extraction → Intent Detection → Embedding → Retrieval
+    """
     global _shard_router
 
     print("[DEBUG] retrieve() called with image_path =", image_path)
 
-    # --------------------------------------------------
-    # 1. OCR IMAGE ANALYSIS
-    # --------------------------------------------------
-    image_entities = []
-    if image_path:
+    # ==========================================================
+    # FLOW BRANCHING: Determine input modality
+    # ==========================================================
+    has_image = image_path is not None and len(str(image_path).strip()) > 0
+
+    if has_image:
+        # --------------------------------------------------
+        # FLOW 1: TEXT + IMAGE INPUT
+        # --------------------------------------------------
+        print("[DEBUG] FLOW 1: Text + Image mode")
+
+        # Step 1.1: OCR IMAGE ANALYSIS
+        # Extract candidate drug names from the uploaded image
         image_entities = image_agent.analyze(image_path)
+        print("[DEBUG] OCR extracted entities:", image_entities)
 
-    print("[DEBUG] Image entities after OCR:", image_entities)
+        # Step 1.2: DRUG EXTRACTION (Image-aware mode)
+        # Validates OCR candidates and extracts additional entities from query
+        drugs = drug_extractor.extract(query, image_entities=image_entities)
+        drugs = [d for d in drugs if d not in GENERIC_ENTITIES]
+        print("[DEBUG] Final extracted entities:", drugs)
 
-    # --------------------------------------------------
-    # 2. DRUG EXTRACTION (TEXT + IMAGE)
-    # --------------------------------------------------
-    drugs = drug_extractor.extract(
-        query,
-        image_entities=image_entities
-    )
+        if not drugs:
+            print("[DEBUG] No valid drug found. Retrieval aborted.")
+            return {}
 
-    drugs = [d for d in drugs if d not in GENERIC_ENTITIES]
+        primary_drug = drugs[0]
 
-    print("[DEBUG] Final extracted entities:", drugs)
+        # Step 1.3: QUERY REWRITING (Image case only)
+        # Inject extracted drug name into the query if not already present
+        if primary_drug.lower() not in query.lower():
+            final_query = query_rewriter.rewrite(query, primary_drug)
+            print("[DEBUG] Rewritten query:", final_query)
+        else:
+            final_query = query
+            print("[DEBUG] Drug already in query, no rewrite needed")
 
-    if not drugs:
-        print("[DEBUG] No valid drug found. Retrieval aborted.")
-        return {}
+        # Step 1.4: INTENT DETECTION (on rewritten query)
+        # Analyze the grounded query for user intents
+        analysis = query_agent.analyze(final_query)
+        intents = [i for i in INTENT_ORDER if i in analysis.get("intents", [])]
+        print("[DEBUG] Intents detected:", intents)
 
-    primary_drug = drugs[0]
+        # Step 1.5: EMBEDDING (rewritten query)
+        query_emb = embed(final_query)
 
-    # --------------------------------------------------
-    # 3. INTENT DETECTION
-    # --------------------------------------------------
-    analysis = query_agent.analyze(query)
-    intents = [i for i in INTENT_ORDER if i in analysis.get("intents", [])]
+    else:
+        # --------------------------------------------------
+        # FLOW 2: TEXT-ONLY INPUT
+        # --------------------------------------------------
+        print("[DEBUG] FLOW 2: Text-only mode")
 
-    print("[DEBUG] Intents detected:", intents)
+        # Step 2.1: DRUG EXTRACTION (Text-only mode)
+        # Extract entities directly from the text query (no OCR)
+        drugs = drug_extractor.extract(query, image_entities=None)
+        drugs = [d for d in drugs if d not in GENERIC_ENTITIES]
+        print("[DEBUG] Extracted entities from text:", drugs)
 
-    # --------------------------------------------------
-    # 4. QUERY GROUNDING (IMAGE CASE)
-    # --------------------------------------------------
-    grounded_query = query
+        if not drugs:
+            print("[DEBUG] No valid drug found. Retrieval aborted.")
+            return {}
 
-    if primary_drug not in query.lower():
-        grounded_query = query_rewriter.rewrite(query, primary_drug)
-        print("[DEBUG] Rewritten grounded query:", grounded_query)
+        primary_drug = drugs[0]
 
-    query_emb = embed(grounded_query)
+        # Step 2.2: NO QUERY REWRITING (text-only mode)
+        # Use original query as-is
+        final_query = query
+        print("[DEBUG] Using original query (no rewrite)")
 
+        # Step 2.3: INTENT DETECTION (on original query)
+        analysis = query_agent.analyze(final_query)
+        intents = [i for i in INTENT_ORDER if i in analysis.get("intents", [])]
+        print("[DEBUG] Intents detected:", intents)
+
+        # Step 2.4: EMBEDDING (original query)
+        query_emb = embed(final_query)
+
+    # ==========================================================
+    # COMMON RETRIEVAL LOGIC (both flows converge here)
+    # ==========================================================
     results = {}
 
     # --------------------------------------------------
-    # 5. INTERACTION RETRIEVAL
+    # INTERACTION RETRIEVAL (requires 2+ drugs)
     # --------------------------------------------------
     if "interaction" in intents and len(drugs) >= 2:
         shard_names = get_index(INDEX_ROOT, "interaction")
@@ -143,7 +186,7 @@ def retrieve(query: str, image_path: str | None = None, top_k: int = 5):
             results["interaction"] = [f["doc"] for f in filtered[:top_k]]
 
     # --------------------------------------------------
-    # 6. OTHER INTENTS (ROBUST FILTERING)
+    # OTHER INTENTS RETRIEVAL
     # --------------------------------------------------
     for intent in intents:
         if intent == "interaction" or intent in results:
@@ -159,16 +202,16 @@ def retrieve(query: str, image_path: str | None = None, top_k: int = 5):
             doc_drug = doc.get("drug", "").lower()
             doc_text = doc.get("text", "").lower()
 
-            # ✅ Primary: metadata match
+            # Primary: metadata match
             if primary_drug in doc_drug:
                 filtered_docs.append(doc)
                 continue
 
-            # ✅ Fallback: text match
+            # Fallback: text match
             if primary_drug in doc_text:
                 filtered_docs.append(doc)
 
-        # 🔁 Final fallback: return semantic hits if nothing matched
+        # Final fallback: return semantic hits if nothing matched
         if not filtered_docs and hits:
             print("[DEBUG] Falling back to semantic-only results")
             filtered_docs = [h["doc"] for h in hits]
