@@ -17,6 +17,14 @@ with st.sidebar:
         type=["jpg", "jpeg", "png"]
     )
     top_k = st.slider("Top-K Results", 1, 10, 5)
+    
+    # Display mode toggle
+    display_mode = st.radio(
+        "Display Mode",
+        ["By Sub-Query", "By Intent"],
+        index=0,
+        help="Choose how to group the results"
+    )
 
 if "history" not in st.session_state:
     st.session_state.history = []
@@ -43,9 +51,11 @@ if query:
         top_k=top_k
     )
 
-    st.session_state.history.append(
-        {"query": query, "results": results}
-    )
+    st.session_state.history.append({
+        "query": query, 
+        "results": results,
+        "display_mode": display_mode
+    })
 
     # 🔥 RESET IMAGE AFTER ONE USE
     st.session_state.uploaded_image_path = None
@@ -53,8 +63,55 @@ if query:
 for item in st.session_state.history:
     with st.chat_message("user"):
         st.markdown(item["query"])
+    
     with st.chat_message("assistant"):
-        for intent, docs in item["results"].items():
-            st.markdown(f"### {intent.capitalize()}")
-            for d in docs:
-                st.markdown(d["text"])
+        results = item["results"]
+        mode = item.get("display_mode", "By Sub-Query")
+        
+        # Check if we have sub-query structured results
+        if "sub_queries" in results and results["sub_queries"]:
+            
+            if mode == "By Sub-Query":
+                # =============================================
+                # NEW: Display grouped by sub-query
+                # =============================================
+                for sq_result in results["sub_queries"]:
+                    sub_query = sq_result.get("sub_query", "")
+                    drug = sq_result.get("drug", "")
+                    intent = sq_result.get("intent", "")
+                    docs = sq_result.get("docs", [])
+                    
+                    # Sub-query header with styling
+                    st.markdown(f"### 📋 {sub_query}")
+                    st.caption(f"🎯 Intent: `{intent}` | 💊 Drug: `{drug}`")
+                    
+                    if docs:
+                        for i, doc in enumerate(docs, 1):
+                            with st.expander(f"Result {i}", expanded=(i == 1)):
+                                st.markdown(doc.get("text", "No text available"))
+                    else:
+                        st.info("No results found for this sub-query.")
+                    
+                    st.divider()
+            else:
+                # =============================================
+                # Legacy: Display grouped by intent
+                # =============================================
+                for key, value in results.items():
+                    if key == "sub_queries" or key == "error":
+                        continue
+                    if isinstance(value, list) and value:
+                        st.markdown(f"### {key.replace('_', ' ').title()}")
+                        for doc in value:
+                            st.markdown(doc.get("text", "No text available"))
+        
+        elif "error" in results:
+            st.warning(results["error"])
+        
+        else:
+            # Fallback for old-style results (backward compatibility)
+            for intent, docs in results.items():
+                if isinstance(docs, list):
+                    st.markdown(f"### {intent.replace('_', ' ').title()}")
+                    for d in docs:
+                        st.markdown(d.get("text", "No text available"))
