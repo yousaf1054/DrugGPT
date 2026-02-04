@@ -83,14 +83,15 @@ Now analyze this user QUERY:
 
         try:
             result = subprocess.run(
-                ["ollama", "run", self.model_name],
-                input=prompt,
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="ignore",
-                timeout=20
+              ["ollama", "run", self.model_name],
+              input=prompt,
+              capture_output=True,
+              text=True,
+              encoding="utf-8",
+              errors="ignore",   # 🔥 prevents UnicodeDecodeError
+              timeout=20
             )
+
 
             raw = result.stdout.strip()
 
